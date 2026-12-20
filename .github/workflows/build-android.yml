@@ -1,0 +1,92 @@
+name: Build NiZGRAMM Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Check Telegram API credentials
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.NIZGRAMM_APP_ID }}
+          APP_HASH: ${{ secrets.NIZGRAMM_APP_HASH }}
+        run: |
+          if [[ -z "$APP_ID" || -z "$APP_HASH" ]]; then
+            echo "::error::Add repository Actions secrets NIZGRAMM_APP_ID and NIZGRAMM_APP_HASH first."
+            exit 1
+          fi
+
+      - name: Checkout source with submodules
+        uses: actions/checkout@v4
+        with:
+          ref: nizgramm/branding-ui
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platforms;android-33" "build-tools;33.0.0" "ndk;21.4.7075529" "cmake;3.10.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build golang-go python3
+          echo "NINJA_PATH=$(command -v ninja)" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
+
+      - name: Configure private API keys
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.NIZGRAMM_APP_ID }}
+          APP_HASH: ${{ secrets.NIZGRAMM_APP_HASH }}
+        run: |
+          printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > API_KEYS
+
+      - name: Build native dependencies
+        working-directory: TMessagesProj/jni
+        run: |
+          chmod +x build_libvpx_clang.sh build_ffmpeg_clang.sh patch_ffmpeg.sh patch_boringssl.sh build_boringssl.sh
+          ./build_libvpx_clang.sh
+          ./build_ffmpeg_clang.sh
+          ./patch_ffmpeg.sh
+          ./patch_boringssl.sh
+          ./build_boringssl.sh
+
+      - name: Build APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleAfatRelease
+
+      - name: Sign APK for direct installation
+        shell: bash
+        run: |
+          APK="$(find TMessagesProj_App/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          keytool -genkeypair -v -keystore nizgramm-build.keystore -storepass android -keypass android -alias nizgramm -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NiZGRAMM, OU=Android, O=NiZVUKA, L=Toronto, S=Ontario, C=CA"
+          "$ANDROID_SDK_ROOT/build-tools/33.0.0/apksigner" sign --ks nizgramm-build.keystore --ks-pass pass:android --key-pass pass:android --out NiZGRAMM.apk "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/33.0.0/apksigner" verify --verbose NiZGRAMM.apk
+          rm -f nizgramm-build.keystore
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NiZGRAMM-Android
+          path: NiZGRAMM.apk
+          if-no-files-found: error
+          retention-days: 30
