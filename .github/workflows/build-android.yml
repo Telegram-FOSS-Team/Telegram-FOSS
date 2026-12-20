@@ -1,0 +1,88 @@
+name: Build NiZGRAMM Android APK
+
+on:
+  push:
+    branches: [nizgramm/branding-ui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source with submodules
+        uses: actions/checkout@v4
+        with:
+          ref: nizgramm/branding-ui
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::Android SDK command-line tools were not found on the GitHub runner."
+            exit 1
+          fi
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-33" "build-tools;33.0.0" "ndk;21.4.7075529" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build golang-go python3 yasm nasm
+          echo "NINJA_PATH=$(command -v ninja)" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
+
+      - name: Configure placeholder API keys
+        run: |
+          printf 'APP_ID = 0\nAPP_HASH = 00000000000000000000000000000000\n' > API_KEYS
+          echo "::notice::Built without personal Telegram API credentials. The app may open, but Telegram sign-in and network access are not expected to work."
+
+      - name: Build native dependencies
+        working-directory: TMessagesProj/jni
+        run: |
+          chmod +x build_libvpx_clang.sh build_ffmpeg_clang.sh patch_ffmpeg.sh patch_boringssl.sh build_boringssl.sh
+          ./build_libvpx_clang.sh
+          ./build_ffmpeg_clang.sh
+          ./patch_ffmpeg.sh
+          ./patch_boringssl.sh
+          ./build_boringssl.sh
+
+      - name: Build APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleAfatRelease
+
+      - name: Sign APK for direct installation
+        shell: bash
+        run: |
+          APK="$(find TMessagesProj_App/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          keytool -genkeypair -v -keystore nizgramm-build.keystore -storepass android -keypass android -alias nizgramm -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NiZGRAMM, OU=Android, O=NiZVUKA, L=Toronto, S=Ontario, C=CA"
+          "$ANDROID_SDK_ROOT/build-tools/33.0.0/apksigner" sign --ks nizgramm-build.keystore --ks-pass pass:android --key-pass pass:android --out NiZGRAMM.apk "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/33.0.0/apksigner" verify --verbose NiZGRAMM.apk
+          rm -f nizgramm-build.keystore
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NiZGRAMM-Android
+          path: NiZGRAMM.apk
+          if-no-files-found: error
+          retention-days: 30
