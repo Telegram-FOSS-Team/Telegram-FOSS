@@ -39,7 +39,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-33" "build-tools;33.0.0" "ndk;21.4.7075529" "cmake;3.10.2"
+          "$SDKMANAGER" "platforms;android-33" "build-tools;33.0.0" "ndk;21.4.7075529" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
 
       - name: Install native build tools
