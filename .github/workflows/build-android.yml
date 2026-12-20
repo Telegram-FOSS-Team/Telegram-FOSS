@@ -1,6 +1,8 @@
 name: Build NiZGRAMM Android APK
 
 on:
+  push:
+    branches: [nizgramm/branding-ui]
   workflow_dispatch:
 
 permissions:
