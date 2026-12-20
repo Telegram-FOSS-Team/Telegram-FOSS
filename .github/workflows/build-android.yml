@@ -13,17 +13,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
-      - name: Check Telegram API credentials
-        shell: bash
-        env:
-          APP_ID: ${{ secrets.NIZGRAMM_APP_ID }}
-          APP_HASH: ${{ secrets.NIZGRAMM_APP_HASH }}
-        run: |
-          if [[ -z "$APP_ID" || -z "$APP_HASH" ]]; then
-            echo "::error::Add repository Actions secrets NIZGRAMM_APP_ID and NIZGRAMM_APP_HASH first."
-            exit 1
-          fi
-
       - name: Checkout source with submodules
         uses: actions/checkout@v4
         with:
@@ -52,13 +41,10 @@ jobs:
           echo "NINJA_PATH=$(command -v ninja)" >> "$GITHUB_ENV"
           echo "NDK=$ANDROID_SDK_ROOT/ndk/21.4.7075529" >> "$GITHUB_ENV"
 
-      - name: Configure private API keys
-        shell: bash
-        env:
-          APP_ID: ${{ secrets.NIZGRAMM_APP_ID }}
-          APP_HASH: ${{ secrets.NIZGRAMM_APP_HASH }}
+      - name: Configure placeholder API keys
         run: |
-          printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > API_KEYS
+          printf 'APP_ID = 0\nAPP_HASH = 00000000000000000000000000000000\n' > API_KEYS
+          echo "::notice::Built without personal Telegram API credentials. The app may open, but Telegram sign-in and network access are not expected to work."
 
       - name: Build native dependencies
         working-directory: TMessagesProj/jni
